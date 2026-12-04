@@ -22,6 +22,16 @@ export TestName
 #shellcheck source=tape-functions
 . tape-functions
 
+# skip before start_test, its exit trap would turn 77 into a failure
+if [[ -n ${SINGLE_TAPE_DEVICE} ]]; then
+  echo "${TestName}: skipped, a single drive without changer holds one tape."
+  exit 77
+fi
+if [[ -z ${TAPE_CAPACITY_MB} ]]; then
+  echo "${TestName}: skipped, RESUME_TAPE_CAPACITY_MB is not set."
+  exit 77
+fi
+
 start_test
 
 backup_log=${runner_tmp}/backup.out
@@ -30,11 +40,6 @@ restore_log=${runner_tmp}/restore.out
 restore_directory=${runner_tmp}/restore
 
 reset_tapes
-if [[ -z ${TAPE_CAPACITY_MB} ]]; then
-  echo "${TestName}: skipped, RESUME_TAPE_CAPACITY_MB is not set."
-  exit 77
-fi
-
 slowjob="fast-backup-bareos-fd"
 setup_runner_data
 for i in $(seq $((TAPE_CAPACITY_MB - 5))); do

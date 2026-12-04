@@ -37,6 +37,37 @@ rm -f "${autochanger_conf_file}"
 rm -f "${tape_device_conf_file}"
 rm -f "${dir_storage_conf_file}"
 
+# a single drive without changer
+if [[ -n "${SINGLE_TAPE_DEVICE}" ]]; then
+  echo "Creating device for the single drive ${SINGLE_TAPE_DEVICE}"
+  cat <<EOF >"${tape_device_conf_file}"
+Device {
+    Name = "tapedrive-0"
+    DeviceType = Tape
+    ArchiveDevice = ${SINGLE_TAPE_DEVICE}
+    MediaType = LTO
+    AutomaticMount = yes
+    RemovableMedia = yes
+    MaximumFileSize = 1M                    # a file mark every 1 MB
+    MaximumBlockSize = 65536                # many blocks between two file marks
+    AlwaysOpen = Yes
+}
+EOF
+  cat <<EOF >"${dir_storage_conf_file}"
+Storage {
+  Name = Tape-0
+  Address = @hostname@
+  Password = "@sd_password@"
+  Device = tapedrive-0
+  Port = @sd_port@
+  Media Type = LTO
+  MaximumConcurrentJobs=2000
+}
+EOF
+  echo "=== $0 Ready ==="
+  exit 0
+fi
+
 # loop over all changer devices
 for changer_index in {0..9}; do
   ch="CHANGER_DEVICE${changer_index}"

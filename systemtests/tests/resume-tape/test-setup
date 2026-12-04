@@ -51,15 +51,26 @@ bin/bareos status
 
 #shellcheck source=test-config.in
 . ./test-config
-cat <<END_OF_DATA >"$tmp/bconcmds"
+if [[ -n "${SINGLE_TAPE_DEVICE}" ]]; then
+  labels=1
+  cat <<END_OF_DATA >"$tmp/bconcmds"
+@$out $tmp/label.out
+label volume=Resume-Tape-1 drive=0 pool=Tape storage=Tape-0 yes
+release storage=Tape-0
+quit
+END_OF_DATA
+else
+  labels=6
+  cat <<END_OF_DATA >"$tmp/bconcmds"
 @$out $tmp/label.out
 label barcodes slots=${TAPE_SLOTS} drive=0 pool=Tape storage=Tape-0 yes
 label barcodes slots=${TAPE_SMALL_SLOTS} drive=0 pool=TapeSmall storage=Tape-0 yes
 release storage=Tape-0
 quit
 END_OF_DATA
+fi
 run_bconsole
-if [[ $(grep -c "OK label" "$tmp/label.out") -ne 6 ]]; then
+if [[ $(grep -c "OK label" "$tmp/label.out") -ne ${labels} ]]; then
   echo "Could not label the tapes" >&2
   cat "$tmp/label.out" >&2
   exit 1

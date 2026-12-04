@@ -20,6 +20,10 @@ done
 readonly CHANGER_DEVICE0="@CHANGER_DEVICE0@"
 readonly TAPE_DEVICES0=(@TAPE_DEVICES0@)
 
+# A single drive without changer (-Dresume-tape-device=...) takes precedence
+# over the changer. It holds one tape, the runners that need more are skipped.
+readonly SINGLE_TAPE_DEVICE="@RESUME_TAPE_DEVICE@"
+
 readonly USE_TAPE_DEVICE=0 # use this tape device to invalidate tapes
 
 # slots 1 and 2 go to pool Tape, slots 3 to 6 to pool TapeSmall

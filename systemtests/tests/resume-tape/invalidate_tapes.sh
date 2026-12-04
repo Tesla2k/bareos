@@ -93,6 +93,13 @@ invalidate_slots_on_autochanger()
   }
 }
 
+if [[ -n "${SINGLE_TAPE_DEVICE}" ]]; then
+  mt -f "${SINGLE_TAPE_DEVICE}" rewind
+  mt -f "${SINGLE_TAPE_DEVICE}" weof
+  mt -f "${SINGLE_TAPE_DEVICE}" rewind
+  echo "Invalidated the tape in ${SINGLE_TAPE_DEVICE}."
+fi
+
 for i in {0..9}; do
   changer_device="CHANGER_DEVICE${i}"
   [[ -z "${!changer_device:-}" ]] && break

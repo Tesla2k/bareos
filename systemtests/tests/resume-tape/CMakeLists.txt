@@ -19,7 +19,10 @@
 
 
 get_filename_component(BASENAME ${CMAKE_CURRENT_BINARY_DIR} NAME)
-if(AUTOCHANGER_TEST_ENABLED)
+# Besides a changer, a single drive without changer will do:
+# -Dresume-tape-device=/dev/nst0
+if(AUTOCHANGER_TEST_ENABLED OR DEFINED resume-tape-device)
+  set(RESUME_TAPE_DEVICE "${resume-tape-device}")
   create_systemtest(${SYSTEMTEST_PREFIX} ${BASENAME})
   # The tape tests share the changer, run them one after the other.
   set_tests_properties(
