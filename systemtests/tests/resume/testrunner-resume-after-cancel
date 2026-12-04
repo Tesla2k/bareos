@@ -4,7 +4,7 @@ set -o pipefail
 set -u
 #
 # Cancel a full backup, resume it under the same JobId and check that the
-# result restores like an uninterrupted full backup.
+# most recent version of every file restores.
 #
 TestName="$(basename "$(pwd)")"
 export TestName
@@ -14,74 +14,29 @@ export TestName
 
 #shellcheck source=../../scripts/functions
 . "${BAREOS_SCRIPTS_DIR}"/functions
+#shellcheck source=functions
+. functions
 
 start_test
 
-backup_log=$tmp/resume-after-cancel-backup.out
-resume_log=$tmp/resume-after-cancel-resume.out
-restore_log=$tmp/resume-after-cancel-restore.out
-restore_directory=$tmp/resume-after-cancel-restore-directory
+backup_log=${runner_tmp}/backup.out
+resume_log=${runner_tmp}/resume.out
+restore_log=${runner_tmp}/restore.out
+restore_directory=${runner_tmp}/restore
 
-rm -f "$backup_log" "$resume_log" "$restore_log"
-rm -rf "$restore_directory"
+setup_runner_data
+start_slow_backup "${backup_log}"
+wait_for_checkpoints
+cancel_job "${jobid}" "${backup_log}"
 
-slowjob="slow-backup-bareos-fd"
-
-cat <<END_OF_DATA >"$tmp/bconcmds"
-@$out ${NULL_DEV}
-messages
-@$out $backup_log
-run job=$slowjob fileset=bigfileset level=Full yes
-quit
-END_OF_DATA
-
-run_bconsole
-
-jobid=$(grep 'Job queued. JobId=' "$backup_log" | sed -n -e 's/^.*JobId=//p')
-
-# Let the job write a few volumes and checkpoints before cancelling it.
-timeout=0
-while [[ ${timeout} -lt 60 ]] && ! grep -q 'Volume changed, doing checkpoint' "$messagesfile"; do
-  sleep 1
-  ((++timeout))
-done
-sleep 4
-
-cat <<END_OF_DATA >"$tmp/bconcmds"
-@$out $backup_log
-cancel jobid=${jobid}
-wait
-messages
-@$out $resume_log
-resume jobid=${jobid} yes
-wait
-messages
-list jobs
-@$out $restore_log
-restore client=bareos-fd fileset=bigfileset where=$restore_directory select all done yes
-wait
-messages
-quit
-END_OF_DATA
-
-run_bconsole
-
-expect_grep "Termination:            Backup Canceled" \
-  "$backup_log" \
+expect_grep "Termination:.*Backup Canceled" "${backup_log}" \
   "Job was not canceled!"
 
-expect_grep "Resume Backup JobId ${jobid}" \
-  "$resume_log" \
-  "Job was not resumed under its JobId!"
+resume_job "${jobid}" "${resume_log}"
+check_resumed_job "${jobid}" "${resume_log}"
 
-expect_grep "Termination:.*Backup OK" \
-  "$resume_log" \
-  "Resumed job did not end OK!"
+restore_current "${restore_log}" "${restore_directory}"
+check_restore_diff "${data}" "${restore_directory}"
 
-expect_grep "Termination:.*Restore OK" \
-  "$restore_log" \
-  "Restore is not OK."
-
-check_restore_diff "$tmp/bigdata" "$restore_directory"
-
+check_for_zombie_jobs storage=File
 end_test

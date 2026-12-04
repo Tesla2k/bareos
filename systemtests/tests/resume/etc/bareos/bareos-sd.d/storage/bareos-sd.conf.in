@@ -9,4 +9,5 @@ Storage {
   Port = @sd_port@
   @sd_backend_config@
   Checkpoint Interval = 3
+  Checkpoint At File Mark = yes
 }
