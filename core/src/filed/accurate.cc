@@ -188,6 +188,15 @@ bool AccurateCheckFile(JobControlRecord* jcr, FindFilesPacket* ff_pkt)
   ff_pkt->accurate_found = true;
   ff_pkt->delta_seq = payload->delta_seq;
 
+  /* When resuming an interrupted full backup, a file that is already saved in
+   * the interrupted part counts as saved, changed or not. The result is the
+   * same as if the full backup had run without interruption; the next
+   * incremental backup picks up the changes. */
+  if (jcr->rerunning) {
+    jcr->fd_impl->file_list->MarkFileAsSeen(payload);
+    goto bail_out;
+  }
+
   DecodeStat(payload->lstat, &statc, sizeof(statc),
              &LinkFIc); /** decode catalog stat */
 
