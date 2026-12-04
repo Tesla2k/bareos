@@ -1,0 +1,33 @@
+# source this file
+
+set -u
+
+verbose=0
+
+for i; do
+  param=$(echo "$i" | awk -F= '{print $1}')
+  case $param in
+    -v | --verbose)
+      verbose=1
+      ;;
+    *)
+      echo "ERROR: unknown parameter \"$param\""
+      exit 1
+      ;;
+  esac
+done
+
+readonly CHANGER_DEVICE0="@CHANGER_DEVICE0@"
+readonly TAPE_DEVICES0=(@TAPE_DEVICES0@)
+
+readonly USE_TAPE_DEVICE=0 # use this tape device to invalidate tapes
+
+# slots 1 and 2 go to pool Tape, slots 3 to 6 to pool TapeSmall
+readonly FIRST_SLOT_NUMBER=1
+readonly LAST_SLOT_NUMBER=6
+readonly TAPE_SLOTS="1-2"
+readonly TAPE_SMALL_SLOTS="3-6"
+
+# Capacity of the tapes in MB. Only with small tapes, as with mhvtl, does the
+# end-of-tape runner fill one; it is skipped otherwise.
+readonly TAPE_CAPACITY_MB="${RESUME_TAPE_CAPACITY_MB:-}"
