@@ -390,6 +390,12 @@ bool ResumeCmd(UaContext* ua, const char*)
     ua->ErrorMsg(T_("Cannot resume JobId %u: %s.\n"), jr.JobId, reason.c_str());
     return false;
   }
+  if (JobControlRecord* running = get_jcr_by_id(jr.JobId)) {
+    FreeJcr(running);
+    ua->ErrorMsg(T_("Cannot resume JobId %u: it is still running.\n"),
+                 jr.JobId);
+    return false;
+  }
 
   ClientDbRecord cr;
   cr.ClientId = jr.ClientId;
