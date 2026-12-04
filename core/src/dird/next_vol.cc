@@ -38,6 +38,8 @@
 #include "dird/ua_db.h"
 #include "dird/ua_server.h"
 #include "dird/ua_prune.h"
+
+#include <string_view>
 #include "dird/ua_purge.h"
 #include "lib/edit.h"
 
@@ -64,6 +66,41 @@ void SetStorageidInMr(StorageResource* store, MediaDbRecord* mr)
  *  create -- whether or not to create a new volume
  *  prune -- whether or not to prune volumes
  */
+static bool IsUnwantedVolume(const char* VolumeName,
+                             const char* unwanted_volumes)
+{
+  if (!unwanted_volumes) { return false; }
+  std::string_view list{unwanted_volumes};
+  while (!list.empty()) {
+    auto comma = list.find(',');
+    if (list.substr(0, comma) == VolumeName) { return true; }
+    if (comma == std::string_view::npos) { break; }
+    list.remove_prefix(comma + 1);
+  }
+  return false;
+}
+
+/* A resumed job continues on the volume its interrupted part wrote to last,
+ * as long as that volume takes more data. */
+static bool UseResumeVolume(JobControlRecord* jcr,
+                            MediaDbRecord* mr,
+                            const char* unwanted_volumes)
+{
+  MediaDbRecord rmr;
+
+  rmr.MediaId = jcr->dir_impl->resume_media_id;
+  if (DbLocker _{jcr->db}; !jcr->db->GetMediaRecord(jcr, &rmr)) {
+    return false;
+  }
+  if (!bstrcmp(rmr.VolStatus, "Append") || rmr.PoolId != mr->PoolId
+      || !bstrcmp(rmr.MediaType, mr->MediaType)
+      || IsUnwantedVolume(rmr.VolumeName, unwanted_volumes)) {
+    return false;
+  }
+  *mr = rmr;
+  return true;
+}
+
 int FindNextVolumeForAppend(JobControlRecord* jcr,
                             MediaDbRecord* mr,
                             int index,
@@ -77,6 +114,12 @@ int FindNextVolumeForAppend(JobControlRecord* jcr,
   StorageResource* store = jcr->dir_impl->res.write_storage;
 
   bstrncpy(mr->MediaType, store->media_type, sizeof(mr->MediaType));
+
+  if (jcr->dir_impl->resume_media_id && index == 1
+      && UseResumeVolume(jcr, mr, unwanted_volumes)) {
+    Dmsg1(debuglevel, "resume on volume %s\n", mr->VolumeName);
+    return true;
+  }
   Dmsg3(debuglevel,
         "find_next_vol_for_append: JobId=%u PoolId=%d, MediaType=%s\n",
         (uint32_t)jcr->JobId, (int)mr->PoolId, mr->MediaType);
