@@ -187,6 +187,7 @@ class DeviceControlRecord {
   int TryAutolabel(bool opened);
   bool find_a_volume();
   bool is_eod_valid();
+  bool PositionForResume();
   int CheckVolumeLabel(bool& ask, bool& autochanger);
   void ReleaseVolume();
   void DoSwapping(bool IsWriting);

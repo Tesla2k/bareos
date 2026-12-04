@@ -240,6 +240,18 @@ boffset_t unix_file_device::d_lseek(DeviceControlRecord*,
   return ::lseek(fd, offset, whence);
 }
 
+bool unix_file_device::TruncateAt(DeviceControlRecord*, boffset_t offset)
+{
+  if (ftruncate(fd, offset) != 0) {
+    BErrNo be;
+
+    Mmsg3(errmsg, T_("Unable to truncate device %s at %llu. ERR=%s\n"),
+          prt_name, static_cast<unsigned long long>(offset), be.bstrerror());
+    return false;
+  }
+  return true;
+}
+
 bool unix_file_device::d_truncate(DeviceControlRecord* dcr)
 {
   struct stat st;

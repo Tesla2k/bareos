@@ -52,6 +52,7 @@ class unix_file_device : public Device {
   ssize_t d_read(int fd, void* buffer, size_t count) override;
   ssize_t d_write(int fd, const void* buffer, size_t count) override;
   bool d_truncate(DeviceControlRecord* dcr) override;
+  bool TruncateAt(DeviceControlRecord* dcr, boffset_t offset) override;
 };
 
 } /* namespace storagedaemon */
