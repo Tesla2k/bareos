@@ -78,8 +78,19 @@ void CheckpointHandler::DoVolumeChangeBackupCheckpoint(JobControlRecord* jcr)
   DoBackupCheckpoint(jcr);
 }
 
+/* A file mark was just written and its JobMedia record created. Put the files
+ * in front of it into the catalog. */
+void CheckpointHandler::DoFileMarkCheckpoint(JobControlRecord* jcr)
+{
+  Dmsg0(100, T_("File mark written, doing checkpoint\n"));
+  UpdateJobrecord(jcr);
+  UpdateFileList(jcr);
+  ClearReadyForCheckpoint();
+}
+
 void CheckpointHandler::DoTimedCheckpoint(JobControlRecord* jcr)
 {
+  if (checkpoint_interval_ <= 0) { return; }
   const time_t now
       = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
   if (now > next_checkpoint_time_) {
