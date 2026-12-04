@@ -81,7 +81,8 @@ static bool IsUnwantedVolume(const char* VolumeName,
 }
 
 /* A resumed job continues on the volume its interrupted part wrote to last,
- * as long as that volume takes more data. */
+ * as long as that volume takes more data. Otherwise it gets a volume as any
+ * other job. */
 static bool UseResumeVolume(JobControlRecord* jcr,
                             MediaDbRecord* mr,
                             const char* unwanted_volumes)
@@ -92,9 +93,10 @@ static bool UseResumeVolume(JobControlRecord* jcr,
   if (DbLocker _{jcr->db}; !jcr->db->GetMediaRecord(jcr, &rmr)) {
     return false;
   }
-  if (!bstrcmp(rmr.VolStatus, "Append") || rmr.PoolId != mr->PoolId
-      || !bstrcmp(rmr.MediaType, mr->MediaType)
-      || IsUnwantedVolume(rmr.VolumeName, unwanted_volumes)) {
+  if (!bstrcmp(rmr.VolStatus, "Append") || rmr.Enabled != VOL_ENABLED
+      || rmr.PoolId != mr->PoolId || !bstrcmp(rmr.MediaType, mr->MediaType)
+      || IsUnwantedVolume(rmr.VolumeName, unwanted_volumes)
+      || HasVolumeExpired(jcr, &rmr)) {
     return false;
   }
   *mr = rmr;
