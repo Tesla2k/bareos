@@ -3,7 +3,7 @@
 
    Copyright (C) 2000-2010 Free Software Foundation Europe e.V.
    Copyright (C) 2011-2012 Planets Communications B.V.
-   Copyright (C) 2013-2025 Bareos GmbH & Co. KG
+   Copyright (C) 2013-2026 Bareos GmbH & Co. KG
 
    This program is Free Software; you can redistribute it and/or
    modify it under the terms of version three of the GNU Affero General Public
@@ -52,8 +52,9 @@ const int debuglevel = 50;
  *  52 13Jul13 - Added plugin options
  *  53 02Apr15 - Added setdebug timestamp
  *  54 29Oct15 - Added getSecureEraseCmd
+ *  55 04Dec26 - Skips the saved files of a resumed backup
  */
-inline constexpr const char OK_hello[] = "2000 OK Hello 54\n";
+inline constexpr const char OK_hello[] = "2000 OK Hello %d\n";
 
 inline constexpr const char Dir_sorry[] = "2999 Authentication failed.\n";
 
@@ -148,7 +149,7 @@ bool AuthenticateDirector(JobControlRecord* jcr)
 
   jcr->fd_impl->director = director;
 
-  return dir->fsend("%s", OK_hello);
+  return dir->fsend(OK_hello, FD_PROTOCOL_VERSION);
 }
 
 // Authenticate with a remote director.

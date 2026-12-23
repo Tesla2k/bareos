@@ -39,7 +39,7 @@ inline constexpr const char resumecmd[]
       " disk_mediaid=%s disk_file=%u disk_block=%u\n";
 
 /* Responses received from the storage daemon */
-inline constexpr const char OK_resume[] = "3000 OK resume seek_mode=%S";
+inline constexpr const char OK_resume[] = "3000 OK resume seek_mode=%9s";
 
 std::string WhyJobCannotBeResumed(const JobDbRecord& jr)
 {
@@ -303,8 +303,7 @@ static bool AgreeOnResumePosition(JobControlRecord* jcr,
 
   sd->fsend(resumecmd, edit_int64(tape.media_id, ed1), tape.file, tape.block,
             edit_int64(disk.media_id, ed2), disk.file, disk.block);
-  if (BgetDirmsg(sd) <= 0
-      || bsscanf(sd->msg, OK_resume, sizeof(seek_mode), seek_mode) != 1) {
+  if (BgetDirmsg(sd) <= 0 || bsscanf(sd->msg, OK_resume, seek_mode) != 1) {
     Jmsg(jcr, M_FATAL, 0, T_("Storage daemon cannot resume JobId %u: %s\n"),
          jcr->JobId, sd->msg);
     return false;
