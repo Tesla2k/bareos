@@ -343,10 +343,16 @@ bool SendAccurateCurrentFiles(JobControlRecord* jcr)
   timer accurate_timer;
 
   // To be able to allocate the right size for htable
-  Mmsg(buf, "SELECT sum(JobFiles) FROM Job WHERE JobId IN (%s)",
-       jobids.GetAsString().c_str());
-  jcr->db->SqlQuery(buf.c_str(), DbListHandler, &nb);
-  auto count_as_str = nb.GetAsString();
+  std::string count_as_str;
+  if (jcr->rerunning) {
+    // The job record still counts the files the interrupted part dropped.
+    count_as_str = std::to_string(jcr->dir_impl->resume_kept_files);
+  } else {
+    Mmsg(buf, "SELECT sum(JobFiles) FROM Job WHERE JobId IN (%s)",
+         jobids.GetAsString().c_str());
+    jcr->db->SqlQuery(buf.c_str(), DbListHandler, &nb);
+    count_as_str = nb.GetAsString();
+  }
   Dmsg2(200, "jobids=%s nb=%s\n", jobids.GetAsString().c_str(),
         count_as_str.c_str());
   if (jcr->JobId) { /* display the message only for real jobs */
@@ -507,11 +513,11 @@ static bool ConfigureMessageThread(JobControlRecord* jcr)
 bool DoNativeBackup(JobControlRecord* jcr)
 {
   if (jcr->rerunning) {
-    Jmsg(jcr, M_INFO, 0, T_("Resume Backup JobId %u, Job=%s\n"), jcr->JobId,
-         jcr->Job);
+    Jmsg(jcr, M_INFO, 0, T_("Resume Backup JobId %" PRIu32 ", Job=%s\n"),
+         jcr->JobId, jcr->Job);
   } else {
-    Jmsg(jcr, M_INFO, 0, T_("Start Backup JobId %u, Job=%s\n"), jcr->JobId,
-         jcr->Job);
+    Jmsg(jcr, M_INFO, 0, T_("Start Backup JobId %" PRIu32 ", Job=%s\n"),
+         jcr->JobId, jcr->Job);
   }
 
   jcr->setJobStatusWithPriorityCheck(JS_Running);
@@ -561,6 +567,16 @@ bool DoNativeBackup(JobControlRecord* jcr)
     Jmsg(jcr, M_FATAL, 0,
          T_("Client \"%s\" doesn't support passive client mode. "
             "Please upgrade your client or disable compat mode.\n"),
+         jcr->dir_impl->res.client->resource_name_);
+    CloseFdConnection(jcr);
+    TerminateBackupWithError(jcr);
+    return false;
+  }
+
+  // Older clients cannot skip the files the interrupted run saved already.
+  if (jcr->rerunning && jcr->dir_impl->FDVersion < FD_VERSION_55) {
+    Jmsg(jcr, M_FATAL, 0,
+         T_("Client \"%s\" cannot resume a backup, please upgrade it.\n"),
          jcr->dir_impl->res.client->resource_name_);
     CloseFdConnection(jcr);
     TerminateBackupWithError(jcr);

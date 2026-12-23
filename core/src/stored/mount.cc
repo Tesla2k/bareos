@@ -29,6 +29,7 @@
 #include "include/bareos.h" /* pull in global headers */
 #include "stored/stored.h"  /* pull in Storage Daemon headers */
 #include "stored/acquire.h"
+#include "stored/askdir.h"
 #include "stored/autochanger.h"
 #include "stored/device_control_record.h"
 #include "stored/stored_jcr_impl.h"
@@ -37,6 +38,8 @@
 #include "lib/edit.h"
 #include "include/jcr.h"
 #include "lib/bsock.h"
+
+#include <optional>
 
 namespace storagedaemon {
 
@@ -311,6 +314,7 @@ read_volume:
      * just now putting it into append mode. A resumed job may instead
      * continue where its interrupted run became unsafe. */
     if (!PositionForResume()) {
+      if (jcr->IsJobCanceled()) { goto bail_out; }
       Dmsg1(100,
             "Device previously written, moving to end of data. Expect %" PRIu64
             " bytes\n",
@@ -637,8 +641,8 @@ bool DeviceControlRecord::PositionForResume()
     impl->resume_seek_mode.reset(); /* only on first mount */
     if (!same_kind) {
       Jmsg(jcr, M_FATAL, 0,
-           T_("Device %s is of another kind than announced to the director "
-              "for resuming the job.\n"),
+           "Device %s is of another kind than announced to the director "
+           "for resuming the job.\n",
            dev->print_name());
       impl->resume_media_id = 0;
       return false;
@@ -657,41 +661,79 @@ bool DeviceControlRecord::PositionForResume()
   /* Another job may have written behind the position since the director
    * checked the catalog. A job releasing the device records its JobMedia and
    * stops counting as writer under the volume lock, so under that lock either
-   * it still counts as writer or the catalog knows what it wrote. */
+   * it still counts as writer, or the catalog knows what it wrote, or its
+   * record did not reach the catalog and the volume is noted for that. */
   bool in_use = false;
+  bool unpublished = false;
   bool asked = false;
   bool other_data = true;
+  const boffset_t pos = (static_cast<boffset_t>(rfile) << 32) | rblock;
+  std::optional<boffset_t> end;
   with_volume_lock([&] {
     if (dev->num_writers > 0) {
       in_use = true;
+      return;
+    }
+    /* Without writers, seeking cannot move anybody's write position. */
+    if (dev->GetSeekMode() == SeekMode::BYTES) {
+      end = dev->d_lseek(this, 0, SEEK_END);
+      if (*end < 0) {
+        end.reset(); /* unknown, positioning will tell */
+      } else if (*end < pos) {
+        return;
+      }
+    }
+    if (OtherSessionHasUnpublishedWrites(dev->VolCatInfo.VolMediaId,
+                                         jcr->VolSessionId,
+                                         jcr->VolSessionTime)) {
+      unpublished = true;
       return;
     }
     asked = DirOtherJobsWroteFrom(rfile, rblock, other_data);
   });
   if (in_use) {
     Jmsg(jcr, M_INFO, 0,
-         T_("Volume \"%s\" is in use by another job, cannot resume behind "
-            "the safe data.\n"),
+         "Volume \"%s\" is in use by another job, cannot resume behind "
+         "the safe data.\n",
+         VolumeName);
+    return false;
+  }
+  /* A file volume that ends before the position lost data the catalog knows
+   * of and the job keeps. Neither cutting it off nor appending would bring
+   * that data back, so the job fails. */
+  if (end && *end < pos) {
+    char ed1[50];
+    Jmsg(jcr, M_FATAL, 0,
+         "Volume \"%s\" ends at %s, before the position %u:%u to resume "
+         "at. Data of the interrupted run is lost, the job cannot be "
+         "resumed. Run a new full backup.\n",
+         VolumeName, edit_uint64(*end, ed1), rfile, rblock);
+    return false;
+  }
+  if (unpublished) {
+    Jmsg(jcr, M_INFO, 0,
+         "Volume \"%s\" holds data that is missing in the catalog, appending "
+         "at its end instead.\n",
          VolumeName);
     return false;
   }
   if (!asked) {
     Jmsg(jcr, M_WARNING, 0,
-         T_("Cannot ask the director about volume \"%s\", appending at its "
-            "end instead: %s"),
+         "Cannot ask the director about volume \"%s\", appending at its end "
+         "instead: %s",
          VolumeName, jcr->errmsg);
     return false;
   }
   if (other_data) {
     Jmsg(jcr, M_INFO, 0,
-         T_("Another job wrote to volume \"%s\" behind %u:%u, appending at "
-            "its end instead.\n"),
+         "Another job wrote to volume \"%s\" behind %u:%u, appending at its "
+         "end instead.\n",
          VolumeName, rfile, rblock);
     return false;
   }
   if (!dev->Reposition(this, rfile, rblock)) {
     Jmsg(jcr, M_WARNING, 0,
-         T_("Cannot position volume \"%s\" to %u:%u for resume: ERR=%s\n"),
+         "Cannot position volume \"%s\" to %u:%u for resume: ERR=%s\n",
          VolumeName, rfile, rblock, dev->bstrerror());
     return false;
   }
@@ -714,24 +756,23 @@ bool DeviceControlRecord::PositionForResume()
   dev->ClearEot();
   if (!own_data) {
     Jmsg(jcr, M_WARNING, 0,
-         T_("Volume \"%s\" holds data of another session at %u:%u, "
-            "appending at its end instead.\n"),
+         "Volume \"%s\" holds data of another session at %u:%u, "
+         "appending at its end instead.\n",
          VolumeName, rfile, rblock);
     return false;
   }
 
   if (!dev->Reposition(this, rfile, rblock)) {
     Jmsg(jcr, M_WARNING, 0,
-         T_("Cannot position volume \"%s\" to %u:%u for resume: ERR=%s\n"),
+         "Cannot position volume \"%s\" to %u:%u for resume: ERR=%s\n",
          VolumeName, rfile, rblock, dev->bstrerror());
     return false;
   }
   if (dev->GetSeekMode() == SeekMode::BYTES) {
-    boffset_t pos = (static_cast<boffset_t>(rfile) << 32) | rblock;
     if (!dev->TruncateAt(this, pos)) {
       Jmsg(jcr, M_INFO, 0,
-           T_("Device %s cannot cut off volume \"%s\", appending at its "
-              "end instead.\n"),
+           "Device %s cannot cut off volume \"%s\", appending at its "
+           "end instead.\n",
            dev->print_name(), VolumeName);
       return false;
     }
@@ -740,7 +781,7 @@ bool DeviceControlRecord::PositionForResume()
   dev->VolCatInfo.VolCatFiles = dev->GetFile();
 
   Jmsg(jcr, M_INFO, 0,
-       T_("Resuming on volume \"%s\" at %u:%u, overwriting what follows.\n"),
+       "Resuming on volume \"%s\" at %u:%u, overwriting what follows.\n",
        VolumeName, rfile, rblock);
   return true;
 }

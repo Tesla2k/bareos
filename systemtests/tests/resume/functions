@@ -14,6 +14,16 @@ mkdir -p "${runner_tmp}"
 slowjob="slow-backup-bareos-fd"
 data="${runner_tmp}/data"
 
+# file_size <file>: size in bytes
+file_size()
+{
+  if [ "$(uname)" = FreeBSD ]; then
+    stat -f %z "$@"
+  else
+    stat -c %s "$@"
+  fi
+}
+
 # Copy the test data and let the fileset back up the copy.
 setup_runner_data()
 {
@@ -204,7 +214,7 @@ check_volume_size()
 {
   local volume="$1"
   local physical
-  physical=$(stat -c %s "storage/${volume}")
+  physical=$(file_size "storage/${volume}")
   sql "SELECT 'volbytes=' || VolBytes FROM Media WHERE VolumeName='${volume}'" \
     "${runner_tmp}/volbytes.out"
   expect_grep "^| volbytes=${physical} " "${runner_tmp}/volbytes.out" \
@@ -294,10 +304,11 @@ behind_catalog_end()
 # wait_for_uncheckpointed_writes <storage>: wait until the storage daemon
 # wrote behind the last checkpoint of ${jobid} on the volume it has mounted,
 # so that a kill leaves data the resumed job must not keep. Remembers the
-# position in written_file and written_block.
+# position in written_volume, written_file and written_block.
 wait_for_uncheckpointed_writes()
 {
   local waited=0
+  written_volume=""
   written_file=""
   written_block=""
   while [[ ${waited} -lt 60 ]]; do
@@ -306,6 +317,7 @@ wait_for_uncheckpointed_writes()
       read -r written_file written_block <<<"$(device_position "$1" "${end_volume}")" || :
       if [[ -n ${written_file} ]] \
         && behind_catalog_end "${written_file}" "${written_block}"; then
+        written_volume=${end_volume}
         return 0
       fi
     fi
@@ -323,7 +335,8 @@ wait_for_uncheckpointed_writes()
 expect_uncheckpointed_writes()
 {
   catalog_end
-  if ! behind_catalog_end "${written_file}" "${written_block}"; then
+  if [[ ${end_volume} != "${written_volume}" ]] \
+    || ! behind_catalog_end "${written_file}" "${written_block}"; then
     echo "A checkpoint came before the kill, the test left no data behind it." >&2
     estat=1
   fi

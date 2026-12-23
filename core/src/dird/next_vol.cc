@@ -38,10 +38,10 @@
 #include "dird/ua_db.h"
 #include "dird/ua_server.h"
 #include "dird/ua_prune.h"
-
-#include <string_view>
 #include "dird/ua_purge.h"
 #include "lib/edit.h"
+
+#include <string_view>
 
 namespace directordaemon {
 

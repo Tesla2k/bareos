@@ -120,7 +120,7 @@ bool AccurateFinish(JobControlRecord* jcr)
   }
 
   /* A resumed backup gets the list of already saved files also without
-   * accurate mode, but sends neither a base nor a deleted file list. */
+   * accurate mode, but sends no deleted file list. */
   if (jcr->rerunning) {
     AccurateFree(jcr);
     return retval;
@@ -128,7 +128,9 @@ bool AccurateFinish(JobControlRecord* jcr)
 
   if (jcr->accurate && jcr->fd_impl->file_list) {
     if (jcr->is_JobLevel(L_FULL)) {
-      retval = jcr->fd_impl->file_list->SendBaseFileList();
+      if (!jcr->rerunning) {
+        retval = jcr->fd_impl->file_list->SendBaseFileList();
+      }
     } else {
       retval = jcr->fd_impl->file_list->SendDeletedList();
     }

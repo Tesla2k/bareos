@@ -1778,8 +1778,8 @@ static bool ResumeCmd(JobControlRecord* jcr)
   int64_t tape_mediaid, disk_mediaid;
   uint32_t tape_file, tape_block, disk_file, disk_block;
 
-  if (sscanf(dir->msg, resumecmd, &tape_mediaid, &tape_file, &tape_block,
-             &disk_mediaid, &disk_file, &disk_block)
+  if (bsscanf(dir->msg, resumecmd, &tape_mediaid, &tape_file, &tape_block,
+              &disk_mediaid, &disk_file, &disk_block)
       != 6) {
     dir->fsend(BADcmd, "resume", dir->msg);
     return false;

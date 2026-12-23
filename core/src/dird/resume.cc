@@ -1,7 +1,7 @@
 /*
    BAREOS® - Backup Archiving REcovery Open Sourced
 
-   Copyright (C) 2026 Bareos GmbH & Co. KG
+   Copyright (C) 2026-2026 Bareos GmbH & Co. KG
 
    This program is Free Software; you can redistribute it and/or
    modify it under the terms of version three of the GNU Affero General Public
@@ -39,7 +39,7 @@ inline constexpr const char resumecmd[]
       " disk_mediaid=%s disk_file=%u disk_block=%u\n";
 
 /* Responses received from the storage daemon */
-inline constexpr const char OK_resume[] = "3000 OK resume seek_mode=%9s";
+inline constexpr const char OK_resume[] = "3000 OK resume seek_mode=%S";
 
 std::string WhyJobCannotBeResumed(const JobDbRecord& jr)
 {
@@ -61,21 +61,20 @@ std::string WhyJobCannotBeResumed(const JobDbRecord& jr)
   return {};
 }
 
-static bool IsVolumeClosed(const ResumeJobMediaRecord& rec)
-{
-  return bstrcmp(rec.VolStatus, "Full") || bstrcmp(rec.VolStatus, "Used");
-}
-
-/* On tape, data is safe once a file mark follows it: the storage daemon wrote
- * a file mark when the volume got full, when it left the volume or when the
- * catalog counts more files on the volume than the record ends in. */
+/* On tape, data is safe once a file mark follows it: the job went on in a
+ * later file or on another volume, or the catalog counts more files on the
+ * volume than the record ends in. The storage daemon counts a file only
+ * behind a file mark, also when the volume gets full. That count also grows
+ * when another job appends to the same file and closes it, which says nothing
+ * about data that may have been lost before, so then it is not trusted. */
 static bool IsSafeOnTape(const std::vector<ResumeJobMediaRecord>& records,
                          size_t i)
 {
   const auto& rec = records[i];
 
-  if (IsVolumeClosed(rec)) { return true; }
-  if (rec.jm.EndFile < rec.VolFiles) { return true; }
+  if (rec.jm.EndFile < rec.VolFiles && !rec.OthersWroteIntoEndFile) {
+    return true;
+  }
   for (size_t j = i + 1; j < records.size(); ++j) {
     if (records[j].jm.MediaId != rec.jm.MediaId) { return true; }
     if (records[j].jm.StartFile > rec.jm.EndFile) { return true; }
@@ -207,6 +206,19 @@ bool SetupResumedJob(JobControlRecord* jcr)
          jr.JobId);
     return false;
   }
+  PoolDbRecord pr;
+  pr.PoolId = jr.PoolId;
+  if (DbLocker _{jcr->db}; !jcr->db->GetPoolRecord(jcr, &pr)) {
+    Jmsg(jcr, M_FATAL, 0, T_("Cannot resume JobId %u: %s"), jr.JobId,
+         jcr->db->strerror());
+    return false;
+  }
+  if (!bstrcmp(pr.Name, jcr->dir_impl->res.pool->resource_name_)) {
+    Jmsg(jcr, M_FATAL, 0,
+         T_("Cannot resume JobId %u: it was run in pool \"%s\", not \"%s\".\n"),
+         jr.JobId, pr.Name, jcr->dir_impl->res.pool->resource_name_);
+    return false;
+  }
   if (!jcr->is_JobLevel(L_FULL)) {
     Jmsg(jcr, M_FATAL, 0,
          T_("Cannot resume JobId %u at level %s, only at level Full.\n"),
@@ -291,7 +303,8 @@ static bool AgreeOnResumePosition(JobControlRecord* jcr,
 
   sd->fsend(resumecmd, edit_int64(tape.media_id, ed1), tape.file, tape.block,
             edit_int64(disk.media_id, ed2), disk.file, disk.block);
-  if (BgetDirmsg(sd) <= 0 || sscanf(sd->msg, OK_resume, seek_mode) != 1) {
+  if (BgetDirmsg(sd) <= 0
+      || bsscanf(sd->msg, OK_resume, sizeof(seek_mode), seek_mode) != 1) {
     Jmsg(jcr, M_FATAL, 0, T_("Storage daemon cannot resume JobId %u: %s\n"),
          jcr->JobId, sd->msg);
     return false;
@@ -354,12 +367,14 @@ bool PrepareResumedJob(JobControlRecord* jcr)
   /* New files are numbered behind every index the interrupted job may have
    * used, also behind those that are dropped but may still be on the volume. */
   jcr->JobFiles = std::max(highest_index, rp.first_dropped_file_index) + 1;
+  jcr->dir_impl->resume_kept_files = kept_files;
   jcr->dir_impl->resume_media_id = positioned ? rp.media_id : 0;
+  jcr->dir_impl->resume_volume_may_shrink = positioned;
 
   if (positioned) {
     Jmsg(jcr, M_INFO, 0,
-         T_("Keeping %u files of JobId %u, continuing on Volume \"%s\" "
-            "where the interrupted run left it.\n"),
+         T_("Keeping %u files of JobId %u, trying to continue on Volume "
+            "\"%s\" where the interrupted run left it.\n"),
          kept_files, jcr->JobId, rp.volume_name.c_str());
   } else {
     Jmsg(jcr, M_INFO, 0,

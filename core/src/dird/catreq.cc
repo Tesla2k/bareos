@@ -262,6 +262,12 @@ void CatalogRequest(JobControlRecord* jcr, BareosSocket* bs)
       if (mr.InitialWrite == 0) { mr.InitialWrite = jcr->start_time; }
       Dmsg2(400, "label=%d labeldate=%lld\n", label,
             static_cast<long long int>(mr.LabelDate));
+    } else if (jcr->dir_impl->resume_volume_may_shrink
+               && mr.MediaId == jcr->dir_impl->resume_media_id) {
+      /* A resumed job may have cut off the volume it continues on behind
+       * the safe part. The storage daemon reports that right after mounting
+       * it, only then its size may go down. */
+      jcr->dir_impl->resume_volume_may_shrink = false;
     } else {
       // Sanity check for VolFiles to be increasing
       if (sdmr.VolFiles < mr.VolFiles) {

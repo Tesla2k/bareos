@@ -315,6 +315,7 @@ if(NOT client-only)
   if(TARGET droplet)
     bareos_add_test(droplet_backend LINK_LIBRARIES ${LINK_LIBRARIES})
   endif()
+  bareos_add_test(sd_resume LINK_LIBRARIES ${LINK_LIBRARIES})
   if(${CMAKE_SYSTEM_NAME} MATCHES "SunOS") # disable on solaris
     set(disable "DISABLE")
   else()

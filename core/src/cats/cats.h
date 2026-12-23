@@ -178,6 +178,8 @@ struct ResumeJobMediaRecord {
   char VolumeName[MAX_NAME_LENGTH]{0}; /**< Volume name */
   char VolStatus[20]{0};               /**< Volume status */
   uint32_t VolFiles = 0;               /**< Files (file marks) on volume */
+  bool OthersWroteIntoEndFile = false; /**< another job may have written
+                                          into EndFile afterwards */
 };
 
 
